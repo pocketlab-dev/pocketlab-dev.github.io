@@ -9,6 +9,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Multikick">
   <meta name="description" content="Katso useita Kick-striimejä samalla sivulla.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237dff4d'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' font-family='system-ui,sans-serif' font-weight='800' fill='%230b0d10'%3EM%3C/text%3E%3C/svg%3E">
   <title>Multikick</title>
   <style>
     :root {
@@ -23,7 +24,6 @@
       --danger: #ff6b6b;
       --danger-dim: #3a1717;
       --radius: 12px;
-      --bar-h: 0px;
       --pad: 10px;
     }
     * { box-sizing: border-box; }
@@ -102,16 +102,38 @@
       font-size: .78rem;
       line-height: 1.4;
     }
+    .layout-bar { margin-top: 8px; }
     .seg {
       display: flex;
       gap: 4px;
       align-items: center;
+      flex-wrap: wrap;
     }
     .seg label {
       color: var(--muted);
       font-size: .75rem;
     }
-    .seg button { min-width: 2.1rem; padding: 6px 8px; }
+    .seg button {
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: .82rem;
+    }
+    .lbl-short { display: none; }
+    @media (max-width: 560px) {
+      .lbl-full { display: none; }
+      .lbl-short { display: inline; }
+    }
+    .notes {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: .78rem;
+      line-height: 1.4;
+    }
+    .notes summary {
+      cursor: pointer;
+      list-style-position: outside;
+    }
+    .notes .hint { margin: 4px 0 0; }
     main {
       flex: 1 1 auto;
       min-height: 0;
@@ -133,15 +155,59 @@
       display: grid;
       gap: 8px;
       grid-template-columns: 1fr;
+      overflow: auto;
     }
-    @media (orientation: landscape), (min-width: 700px) {
-      .grid.layout-auto { grid-template-columns: 1fr 1fr; }
-    }
+    .grid.layout-auto { grid-template-columns: 1fr; }
     .grid.layout-1 { grid-template-columns: 1fr; }
     .grid.layout-2 { grid-template-columns: 1fr 1fr; }
     .grid.layout-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .grid.layout-row {
+      grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+      grid-auto-rows: minmax(180px, 1fr);
+      overflow-x: auto;
+    }
+    .grid.layout-2,
+    .grid.layout-3 {
+      grid-auto-rows: minmax(180px, 1fr);
+    }
+    @media (orientation: landscape), (min-width: 700px) {
+      .grid.layout-auto:not(.cols-1) { grid-template-columns: 1fr 1fr; }
+      .grid.layout-auto:not(.cols-1) { grid-auto-rows: minmax(180px, 1fr); }
+    }
+    @media (min-width: 1100px) {
+      .grid.layout-auto.count-3,
+      .grid.layout-auto.count-5,
+      .grid.layout-auto.count-6,
+      .grid.layout-auto.count-7,
+      .grid.layout-auto.count-8,
+      .grid.layout-auto.count-9 { grid-template-columns: 1fr 1fr 1fr; }
+    }
+    @media (orientation: portrait) and (max-width: 699px) {
+      .grid.layout-row {
+        grid-template-columns: repeat(var(--cols, 1), minmax(220px, 1fr));
+        grid-auto-rows: auto;
+        align-content: start;
+      }
+      .grid.layout-row .tile {
+        min-height: min-content;
+        height: auto;
+        overflow: visible;
+      }
+      .grid.layout-row .player-stage {
+        flex: 0 0 auto;
+        aspect-ratio: 16 / 9;
+        min-height: 0;
+      }
+    }
+    .grid.cols-1 {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+      grid-auto-rows: unset;
+      overflow: hidden;
+    }
     .tile {
-      min-height: 220px;
+      min-width: 0;
+      min-height: 0;
       background: var(--bg-elev);
       border: 1px solid var(--line);
       border-radius: var(--radius);
@@ -149,6 +215,7 @@
       display: flex;
       flex-direction: column;
     }
+    .grid.cols-1 .tile { height: 100%; }
     .tile-bar {
       flex: 0 0 auto;
       display: flex;
@@ -201,13 +268,174 @@
       height: 100%;
       overflow: hidden;
     }
-    iframe {
+    .player-wrap {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .player-stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      background: #000;
+    }
+    .grid.layout-1:not(.cols-1) {
+      align-content: start;
+      grid-auto-rows: auto;
+    }
+    .grid.layout-1:not(.cols-1) .tile {
+      min-height: min-content;
+      height: auto;
+      overflow: visible;
+    }
+    .grid.layout-1:not(.cols-1) .player-stage,
+    .grid.layout-auto:not(.cols-1) .player-stage {
+      flex: 0 0 auto;
+      aspect-ratio: 16 / 9;
+      min-height: 0;
+    }
+    @media (orientation: portrait) and (max-width: 699px) {
+      .grid.layout-auto:not(.cols-1) {
+        align-content: start;
+        grid-auto-rows: auto;
+      }
+    }
+    @media (orientation: landscape), (min-width: 700px) {
+      .grid.layout-auto:not(.cols-1) .player-stage {
+        flex: 1 1 auto;
+        aspect-ratio: auto;
+        min-height: 0;
+      }
+    }
+    .player-stage video,
+    .player-stage iframe {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       border: 0;
       background: #000;
       display: block;
+      object-fit: contain;
+      object-position: center bottom;
     }
+    .stage-msg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 12px;
+      color: var(--muted);
+      text-align: center;
+      background: #000;
+    }
+    .stage-msg strong {
+      color: var(--text);
+      font-size: 1.05rem;
+    }
+    .unlock {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0;
+      padding: 12px;
+      border: 0;
+      border-radius: 0;
+      background: rgba(0, 0, 0, .5);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .unlock span {
+      background: var(--accent);
+      color: #0b0d10;
+      font-weight: 700;
+      font-size: .95rem;
+      padding: 12px 16px;
+      border-radius: 10px;
+      max-width: 90%;
+    }
+    .vol-row {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      background: #10131a;
+      border-top: 1px solid var(--line);
+    }
+    .vol-row[hidden] { display: none; }
+    .mute-btn {
+      flex: 0 0 auto;
+      min-width: 7.2rem;
+      min-height: 44px;
+      padding: 8px 10px;
+      font-size: .85rem;
+      font-weight: 650;
+    }
+    .vol-slider {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 44px;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .vol-slider::-webkit-slider-runnable-track {
+      height: 8px;
+      background: var(--line);
+      border-radius: 999px;
+    }
+    .vol-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      margin-top: -8px;
+      background: var(--accent);
+      border: 0;
+      border-radius: 50%;
+      box-shadow: 0 0 0 3px var(--accent-dim);
+    }
+    .vol-slider::-moz-range-track {
+      height: 8px;
+      background: var(--line);
+      border-radius: 999px;
+      border: 0;
+    }
+    .vol-slider::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      background: var(--accent);
+      border: 0;
+      border-radius: 50%;
+    }
+    .vol-value {
+      flex: 0 0 auto;
+      font-variant-numeric: tabular-nums;
+      font-size: .8rem;
+      color: var(--muted);
+      min-width: 3.6ch;
+      text-align: right;
+    }
+    .vol-note {
+      display: none;
+      color: var(--muted);
+      font-size: .75rem;
+    }
+    .vol-row.unavailable .mute-btn,
+    .vol-row.unavailable .vol-slider,
+    .vol-row.unavailable .vol-value { display: none; }
+    .vol-row.unavailable .vol-note { display: inline; }
     .hidden { display: none; }
     .chat-wrap {
       display: none;
@@ -215,8 +443,27 @@
       border-top: 1px solid var(--line);
     }
     .tile.chat-open .chat-wrap { display: block; }
+    .chat-wrap iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #000;
+      display: block;
+    }
     @media (min-width: 720px) {
       .tile.chat-open .chat-wrap { border-top: 0; border-left: 1px solid var(--line); }
+    }
+    @media (orientation: landscape) and (max-height: 500px) {
+      header { padding-top: 4px; padding-bottom: 4px; }
+      .layout-bar { margin-top: 4px; }
+      .notes { display: none; }
+      .seg button { min-height: 32px; padding: 4px 8px; }
+      .mute-btn, .vol-slider { min-height: 36px; }
+      .vol-row { padding-top: 0; padding-bottom: 0; }
+    }
+    @media (max-width: 699px) {
+      header { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+      .layout-bar { margin-top: 6px; }
     }
   </style>
 </head>
@@ -228,31 +475,40 @@
         <input class="grow" id="channel-input" name="channel" type="text" autocomplete="off" spellcheck="false" placeholder="Kanavat, esim. xqc / adinross / trainwreckstv" aria-label="Kanavan nimet tai kick.com-osoitteet, erotin / , tai välilyönti">
         <button class="add-btn" type="submit">Lisää</button>
       </form>
-      <div class="seg" role="group" aria-label="Sarakkeet">
-        <label for="layout">Sarakkeet</label>
-        <button type="button" data-layout="auto" class="active" id="layout">Auto</button>
-        <button type="button" data-layout="1">1</button>
-        <button type="button" data-layout="2">2</button>
-        <button type="button" data-layout="3">3</button>
-      </div>
       <button type="button" id="copy-link" title="Kopioi jaettava osoite, jossa kanavat ovat valmiina">Kopioi linkki</button>
     </div>
-    <p class="hint">Kanavalista tallentuu vain tähän selaimeen. Kirjautuminen tapahtuu vain Kickin omalla sivulla (kick.com) — tämä sivu ei kysy tunnuksia. Bravessa ja muissa evästeitä estävissä selaimissa upotettu chat ei välttämättä tunnista kirjautumista; avaa silloin chat uudessa välilehdessä.</p>
+    <div class="row layout-bar">
+      <div class="seg" role="group" aria-label="Asettelu">
+        <label>Asettelu</label>
+        <button type="button" data-layout="auto" class="active" aria-label="Automaattinen"><span class="lbl-full">Automaattinen</span><span class="lbl-short">Auto</span></button>
+        <button type="button" data-layout="1" aria-label="Allekkain">Allekkain</button>
+        <button type="button" data-layout="row" aria-label="Vierekkäin">Vierekkäin</button>
+        <button type="button" data-layout="2" aria-label="2×2 / ruudukko">2×2</button>
+        <button type="button" data-layout="3" aria-label="3 saraketta"><span class="lbl-full">3 saraketta</span><span class="lbl-short">3</span></button>
+      </div>
+    </div>
+    <details class="notes">
+      <summary>Kanavalista ja äänitasot tallentuvat vain tähän selaimeen</summary>
+      <p class="hint">Kirjautuminen tapahtuu vain Kickin omalla sivulla (kick.com) — tämä sivu ei kysy tunnuksia. Bravessa ja muissa evästeitä estävissä selaimissa upotettu chat ei välttämättä tunnista kirjautumista; avaa silloin chat uudessa välilehdessä.</p>
+    </details>
   </header>
   <main>
     <div id="empty" class="empty">
       <h2>Ei kanavia vielä</h2>
-      <p>Lisää Kick-kanavan nimi tai koko osoite yläkenttään. Voit lisätä useita kerralla pilkulla erotettuna. Striimit ovat oletuksena mykistettyjä; valitse ääni yhteen ruutuun kerrallaan.</p>
+      <p>Lisää Kick-kanavan nimi tai koko osoite yläkenttään. Voit lisätä useita kerralla kauttaviivalla tai pilkulla erotettuna. Striimit alkavat mykistettyinä; jokaisella on oma äänenvoimakkuusliuku, ja Valitse ääni mykistää muut.</p>
     </div>
     <div id="grid" class="grid layout-auto" hidden></div>
   </main>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
   <script>
     (function () {
       "use strict";
 
       var STORAGE_CHANNELS = "multikick.channels";
       var STORAGE_LAYOUT = "multikick.layout";
+      var STORAGE_VOLUMES = "multikick.volumes";
       var NAME_RE = /^[a-zA-Z0-9_]{1,32}$/;
+      var LAYOUT_RE = /^(auto|1|2|3|row)$/;
 
       var form = document.getElementById("add-form");
       var input = document.getElementById("channel-input");
@@ -265,6 +521,9 @@
       var layout = "auto";
       var audioChannel = null;
       var openChats = {};
+      var players = {};
+      var volMap = {};
+      var audioUnlocked = false;
 
       function unique(list) {
         var out = [];
@@ -324,8 +583,29 @@
         return "https://kick.com/popout/" + encodeURIComponent(name) + "/chat";
       }
 
-      function chatPage(name) {
-        return "https://kick.com/popout/" + encodeURIComponent(name) + "/chat";
+      function loadVolMap() {
+        try {
+          var o = JSON.parse(localStorage.getItem(STORAGE_VOLUMES) || "{}");
+          if (o && typeof o === "object" && !Array.isArray(o)) return o;
+        } catch (e) {}
+        return {};
+      }
+
+      function getVolState(name) {
+        var s = volMap[name] || {};
+        var volume = typeof s.volume === "number" ? s.volume : 100;
+        volume = Math.max(0, Math.min(100, Math.round(volume)));
+        var muted = typeof s.muted === "boolean" ? s.muted : true;
+        return { volume: volume, muted: muted };
+      }
+
+      function saveVolState(name, patch) {
+        var s = getVolState(name);
+        if (patch && typeof patch.volume === "number") s.volume = Math.max(0, Math.min(100, Math.round(patch.volume)));
+        if (patch && typeof patch.muted === "boolean") s.muted = patch.muted;
+        volMap[name] = s;
+        try { localStorage.setItem(STORAGE_VOLUMES, JSON.stringify(volMap)); } catch (e) {}
+        return s;
       }
 
       function loadChannels() {
@@ -349,25 +629,345 @@
       }
 
       function applyLayout() {
-        grid.className = "grid layout-" + layout;
+        var count = channels.length;
+        grid.style.setProperty("--cols", String(Math.max(count, 1)));
+        var classes = ["grid", "layout-" + layout, "count-" + count];
+        if (count <= 1) classes.push("cols-1");
+        if (grid.hidden) classes.push("hidden");
+        grid.className = classes.join(" ");
         layoutButtons.forEach(function (btn) {
           btn.classList.toggle("active", btn.getAttribute("data-layout") === layout);
         });
         try { localStorage.setItem(STORAGE_LAYOUT, layout); } catch (e) {}
       }
 
-      function setAudio(name) {
-        audioChannel = (audioChannel === name) ? null : name;
+      function playbackUrl(data) {
+        if (!data || !data.livestream) return null;
+        return data.playback_url || (data.livestream && data.livestream.playback_url) || null;
+      }
+
+      function fetchChannel(name) {
+        return fetch("https://kick.com/api/v2/channels/" + encodeURIComponent(name), {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          headers: { "Accept": "application/json" }
+        }).then(function (res) {
+          if (!res.ok) throw new Error("api " + res.status);
+          return res.json();
+        });
+      }
+
+      function destroyPlayer(name) {
+        var p = players[name];
+        if (!p) return;
+        p.destroyed = true;
+        if (p.hls) {
+          try { p.hls.destroy(); } catch (e) {}
+          p.hls = null;
+        }
+        if (p.video) {
+          try {
+            p.video.pause();
+            p.video.removeAttribute("src");
+            p.video.load();
+          } catch (e) {}
+          p.video = null;
+        }
+        delete players[name];
+      }
+
+      function showStageMessage(stage, title, retryName, volRow) {
+        stage.innerHTML = "";
+        var box = document.createElement("div");
+        box.className = "stage-msg";
+        var strong = document.createElement("strong");
+        strong.textContent = title;
+        box.appendChild(strong);
+        if (retryName) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = "Yritä uudelleen";
+          btn.addEventListener("click", function () {
+            startStream(retryName, stage, volRow);
+          });
+          box.appendChild(btn);
+        }
+        stage.appendChild(box);
+      }
+
+      function setVolMode(volRow, mode) {
+        if (!volRow) return;
+        volRow.hidden = mode === "offline";
+        volRow.classList.toggle("unavailable", mode !== "live");
+        var note = volRow.querySelector(".vol-note");
+        if (note) note.textContent = mode === "iframe" ? "ei äänensäätöä" : "";
+      }
+
+      function hideUnlockOverlays() {
+        Array.prototype.forEach.call(document.querySelectorAll(".unlock"), function (el) {
+          el.remove();
+        });
+      }
+
+      function addUnlockOverlay(stage, name) {
+        if (audioUnlocked || !stage) return;
+        if (stage.querySelector(".unlock")) return;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "unlock";
+        btn.innerHTML = "<span>Napauta saadaksesi äänen</span>";
+        btn.addEventListener("click", function () {
+          unlockAudio(name);
+        });
+        stage.appendChild(btn);
+      }
+
+      function applyMediaAudio(name) {
+        var p = players[name];
+        if (!p || !p.video) return;
+        var st = getVolState(name);
+        if (!audioUnlocked) {
+          p.video.muted = true;
+          return;
+        }
+        p.video.muted = !!st.muted;
+        p.video.volume = Math.max(0, Math.min(1, st.volume / 100));
+      }
+
+      function syncIframeAudio(name) {
+        var iframe = document.getElementById("player-" + name);
+        if (!iframe || iframe.tagName !== "IFRAME") return;
+        var wantMuted = !audioUnlocked || audioChannel !== name;
+        var src = playerSrc(name, wantMuted);
+        if (iframe.getAttribute("src") !== src) iframe.src = src;
+      }
+
+      function updateVolControls(name) {
+        var tile = document.getElementById("tile-" + name);
+        if (!tile) return;
+        var st = getVolState(name);
+        var slider = tile.querySelector(".vol-slider");
+        var muteBtn = tile.querySelector(".mute-btn");
+        var val = tile.querySelector(".vol-value");
+        if (slider && slider.value !== String(st.volume)) slider.value = String(st.volume);
+        if (val) val.textContent = st.volume + "%";
+        if (muteBtn) {
+          var muted = !audioUnlocked || st.muted;
+          muteBtn.classList.toggle("active", !muted);
+          muteBtn.setAttribute("aria-pressed", muted ? "true" : "false");
+          muteBtn.textContent = muted ? "Ääni pois" : "Mykistä";
+        }
+      }
+
+      function updateAudioButtons() {
         channels.forEach(function (ch) {
-          var iframe = document.getElementById("player-" + ch);
-          if (iframe) iframe.src = playerSrc(ch, ch !== audioChannel);
           var btn = document.querySelector('[data-audio="' + ch + '"]');
-          if (btn) {
-            var on = ch === audioChannel;
-            btn.classList.toggle("active", on);
-            btn.setAttribute("aria-pressed", on ? "true" : "false");
-            btn.textContent = on ? "Ääni päällä" : "Valitse ääni";
+          if (!btn) return;
+          var on = audioChannel === ch;
+          btn.classList.toggle("active", on);
+          btn.setAttribute("aria-pressed", on ? "true" : "false");
+          btn.textContent = on ? "Ääni päällä" : "Valitse ääni";
+        });
+      }
+
+      function applyAllAudio() {
+        channels.forEach(function (name) {
+          applyMediaAudio(name);
+          syncIframeAudio(name);
+          updateVolControls(name);
+        });
+        updateAudioButtons();
+        if (audioUnlocked) hideUnlockOverlays();
+      }
+
+      function unlockAudio(soloName) {
+        audioUnlocked = true;
+        if (soloName) {
+          var st = getVolState(soloName);
+          if (st.volume === 0) st = saveVolState(soloName, { volume: 100, muted: false });
+          else saveVolState(soloName, { muted: false });
+          audioChannel = soloName;
+        }
+        hideUnlockOverlays();
+        applyAllAudio();
+        channels.forEach(function (name) {
+          var p = players[name];
+          if (p && p.video) p.video.play().catch(function () {});
+        });
+      }
+
+      function setAudio(name) {
+        if (audioChannel === name) {
+          audioChannel = null;
+          saveVolState(name, { muted: true });
+          if (audioUnlocked) applyAllAudio();
+          else updateAudioButtons();
+          return;
+        }
+        channels.forEach(function (ch) {
+          saveVolState(ch, { muted: ch !== name });
+        });
+        var st = getVolState(name);
+        if (st.volume === 0) saveVolState(name, { volume: 100, muted: false });
+        unlockAudio(name);
+      }
+
+      function toggleMute(name) {
+        if (!audioUnlocked) {
+          unlockAudio(name);
+          return;
+        }
+        var st = getVolState(name);
+        var next = !st.muted;
+        if (!next && st.volume === 0) saveVolState(name, { muted: false, volume: 100 });
+        else saveVolState(name, { muted: next });
+        if (next) {
+          if (audioChannel === name) audioChannel = null;
+        } else if (audioChannel && audioChannel !== name) {
+          audioChannel = null;
+        }
+        applyAllAudio();
+      }
+
+      function setVolume(name, value) {
+        var volume = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+        var patch = { volume: volume };
+        if (volume > 0) patch.muted = false;
+        saveVolState(name, patch);
+        if (!audioUnlocked && volume > 0) {
+          unlockAudio(name);
+          return;
+        }
+        if (audioChannel && audioChannel !== name && volume > 0 && !getVolState(name).muted) {
+          audioChannel = null;
+        }
+        applyAllAudio();
+      }
+
+      function fallbackIframe(name, stage, volRow) {
+        var p = players[name];
+        if (p && p.hls) {
+          try { p.hls.destroy(); } catch (e) {}
+          p.hls = null;
+        }
+        if (p) p.video = null;
+        stage.innerHTML = "";
+        var iframe = document.createElement("iframe");
+        iframe.id = "player-" + name;
+        iframe.className = "player-frame";
+        iframe.title = "Kick-striimi: " + name;
+        iframe.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media";
+        iframe.allowFullscreen = true;
+        iframe.src = playerSrc(name, !audioUnlocked || audioChannel !== name);
+        stage.appendChild(iframe);
+        setVolMode(volRow, "iframe");
+      }
+
+      function showOffline(name, stage, volRow) {
+        var p = players[name];
+        if (p) p.video = null;
+        setVolMode(volRow, "offline");
+        showStageMessage(stage, "Offline", name, volRow);
+      }
+
+      function attachPlayback(state, stage, volRow, url) {
+        if (state.destroyed) return;
+        if (state.hls) {
+          try { state.hls.destroy(); } catch (e) {}
+          state.hls = null;
+        }
+        var video = document.createElement("video");
+        video.id = "player-" + state.name;
+        video.setAttribute("playsinline", "");
+        video.setAttribute("webkit-playsinline", "");
+        video.playsInline = true;
+        video.autoplay = true;
+        video.muted = true;
+        video.preload = "auto";
+        video.setAttribute("aria-label", "Kick-striimi: " + state.name);
+        state.video = video;
+        stage.innerHTML = "";
+        stage.appendChild(video);
+        setVolMode(volRow, "live");
+        applyMediaAudio(state.name);
+        addUnlockOverlay(stage, state.name);
+
+        var native = !!(video.canPlayType("application/vnd.apple.mpegurl") ||
+          video.canPlayType("application/x-mpegURL"));
+        var useHls = window.Hls && Hls.isSupported();
+
+        function retryOrFallback() {
+          if (state.destroyed) return;
+          if (!state.retried) {
+            state.retried = true;
+            fetchChannel(state.name).then(function (data) {
+              if (state.destroyed) return;
+              if (!data || !data.livestream) {
+                showOffline(state.name, stage, volRow);
+                return;
+              }
+              var next = playbackUrl(data);
+              if (!next) {
+                fallbackIframe(state.name, stage, volRow);
+                return;
+              }
+              attachPlayback(state, stage, volRow, next);
+            }).catch(function () {
+              if (!state.destroyed) fallbackIframe(state.name, stage, volRow);
+            });
+            return;
           }
+          fallbackIframe(state.name, stage, volRow);
+        }
+
+        if (useHls) {
+          var hls = new Hls({ capLevelToPlayerSize: true });
+          state.hls = hls;
+          hls.loadSource(url);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.ERROR, function (_ev, data) {
+            if (!data || !data.fatal || state.destroyed) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+              retryOrFallback();
+              return;
+            }
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              try { hls.recoverMediaError(); } catch (e) { fallbackIframe(state.name, stage, volRow); }
+              return;
+            }
+            fallbackIframe(state.name, stage, volRow);
+          });
+          video.play().catch(function () {});
+        } else if (native) {
+          video.src = url;
+          video.addEventListener("error", function () { retryOrFallback(); });
+          video.play().catch(function () {});
+        } else {
+          fallbackIframe(state.name, stage, volRow);
+        }
+      }
+
+      function startStream(name, stage, volRow) {
+        destroyPlayer(name);
+        var state = { name: name, video: null, hls: null, retried: false, destroyed: false };
+        players[name] = state;
+        setVolMode(volRow, "live");
+        showStageMessage(stage, "Ladataan…");
+        fetchChannel(name).then(function (data) {
+          if (state.destroyed) return;
+          if (!data || !data.livestream) {
+            showOffline(name, stage, volRow);
+            return;
+          }
+          var url = playbackUrl(data);
+          if (!url) {
+            fallbackIframe(name, stage, volRow);
+            return;
+          }
+          attachPlayback(state, stage, volRow, url);
+        }).catch(function () {
+          if (!state.destroyed) fallbackIframe(name, stage, volRow);
         });
       }
 
@@ -397,6 +997,7 @@
         channels = channels.filter(function (ch) { return ch !== name; });
         if (audioChannel === name) audioChannel = null;
         delete openChats[name];
+        destroyPlayer(name);
         saveChannels();
         render();
       }
@@ -416,94 +1017,145 @@
         return added;
       }
 
+      function buildTile(name) {
+        var tile = document.createElement("article");
+        tile.className = "tile" + (openChats[name] ? " chat-open" : "");
+        tile.id = "tile-" + name;
+
+        var bar = document.createElement("div");
+        bar.className = "tile-bar";
+
+        var title = document.createElement("div");
+        title.className = "tile-name";
+        title.textContent = name;
+        title.title = name;
+
+        var actions = document.createElement("div");
+        actions.className = "tile-actions";
+
+        var audioBtn = document.createElement("button");
+        audioBtn.type = "button";
+        audioBtn.setAttribute("data-audio", name);
+        audioBtn.textContent = "Valitse ääni";
+        audioBtn.addEventListener("click", function () { setAudio(name); });
+
+        var chatBtn = document.createElement("button");
+        chatBtn.type = "button";
+        chatBtn.setAttribute("data-chat", name);
+        chatBtn.classList.toggle("active", !!openChats[name]);
+        chatBtn.setAttribute("aria-pressed", openChats[name] ? "true" : "false");
+        chatBtn.textContent = "Chat";
+        chatBtn.addEventListener("click", function () { toggleChat(name); });
+
+        var chatLink = document.createElement("a");
+        chatLink.className = "btn";
+        chatLink.href = chatSrc(name);
+        chatLink.target = "_blank";
+        chatLink.rel = "noopener noreferrer";
+        chatLink.textContent = "Avaa chat uudessa välilehdessä";
+
+        var removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "danger";
+        removeBtn.textContent = "Poista";
+        removeBtn.addEventListener("click", function () { removeChannel(name); });
+
+        actions.appendChild(audioBtn);
+        actions.appendChild(chatBtn);
+        actions.appendChild(chatLink);
+        actions.appendChild(removeBtn);
+        bar.appendChild(title);
+        bar.appendChild(actions);
+
+        var panes = document.createElement("div");
+        panes.className = "panes";
+
+        var playerWrap = document.createElement("div");
+        playerWrap.className = "player-wrap";
+
+        var stage = document.createElement("div");
+        stage.className = "player-stage";
+
+        var volRow = document.createElement("div");
+        volRow.className = "vol-row";
+        var st = getVolState(name);
+
+        var muteBtn = document.createElement("button");
+        muteBtn.type = "button";
+        muteBtn.className = "mute-btn";
+        muteBtn.setAttribute("aria-label", "Mykistä " + name);
+        muteBtn.addEventListener("click", function () { toggleMute(name); });
+
+        var slider = document.createElement("input");
+        slider.type = "range";
+        slider.className = "vol-slider";
+        slider.min = "0";
+        slider.max = "100";
+        slider.step = "1";
+        slider.value = String(st.volume);
+        slider.setAttribute("aria-label", "Äänenvoimakkuus: " + name);
+        slider.addEventListener("input", function () { setVolume(name, slider.value); });
+
+        var val = document.createElement("span");
+        val.className = "vol-value";
+        val.textContent = st.volume + "%";
+
+        var note = document.createElement("span");
+        note.className = "vol-note";
+
+        volRow.appendChild(muteBtn);
+        volRow.appendChild(slider);
+        volRow.appendChild(val);
+        volRow.appendChild(note);
+        playerWrap.appendChild(stage);
+        playerWrap.appendChild(volRow);
+
+        var chatWrap = document.createElement("div");
+        chatWrap.className = "chat-wrap";
+        if (openChats[name]) {
+          var chatFrame = document.createElement("iframe");
+          chatFrame.src = chatSrc(name);
+          chatFrame.title = "Kick-chat: " + name;
+          chatWrap.appendChild(chatFrame);
+        }
+
+        panes.appendChild(playerWrap);
+        panes.appendChild(chatWrap);
+        tile.appendChild(bar);
+        tile.appendChild(panes);
+        startStream(name, stage, volRow);
+        updateVolControls(name);
+        return tile;
+      }
+
       function render() {
-        grid.innerHTML = "";
         var has = channels.length > 0;
         grid.hidden = !has;
         empty.hidden = has;
         empty.classList.toggle("hidden", has);
-        if (!has) return;
 
-        channels.forEach(function (name) {
-          var tile = document.createElement("article");
-          tile.className = "tile" + (openChats[name] ? " chat-open" : "");
-          tile.id = "tile-" + name;
-
-          var bar = document.createElement("div");
-          bar.className = "tile-bar";
-
-          var title = document.createElement("div");
-          title.className = "tile-name";
-          title.textContent = name;
-          title.title = name;
-
-          var actions = document.createElement("div");
-          actions.className = "tile-actions";
-
-          var audioBtn = document.createElement("button");
-          audioBtn.type = "button";
-          audioBtn.setAttribute("data-audio", name);
-          var audioOn = audioChannel === name;
-          audioBtn.classList.toggle("active", audioOn);
-          audioBtn.setAttribute("aria-pressed", audioOn ? "true" : "false");
-          audioBtn.textContent = audioOn ? "Ääni päällä" : "Valitse ääni";
-          audioBtn.addEventListener("click", function () { setAudio(name); });
-
-          var chatBtn = document.createElement("button");
-          chatBtn.type = "button";
-          chatBtn.setAttribute("data-chat", name);
-          chatBtn.classList.toggle("active", !!openChats[name]);
-          chatBtn.setAttribute("aria-pressed", openChats[name] ? "true" : "false");
-          chatBtn.textContent = "Chat";
-          chatBtn.addEventListener("click", function () { toggleChat(name); });
-
-          var chatLink = document.createElement("a");
-          chatLink.className = "btn";
-          chatLink.href = chatPage(name);
-          chatLink.target = "_blank";
-          chatLink.rel = "noopener noreferrer";
-          chatLink.textContent = "Avaa chat uudessa välilehdessä";
-
-          var removeBtn = document.createElement("button");
-          removeBtn.type = "button";
-          removeBtn.className = "danger";
-          removeBtn.textContent = "Poista";
-          removeBtn.addEventListener("click", function () { removeChannel(name); });
-
-          actions.appendChild(audioBtn);
-          actions.appendChild(chatBtn);
-          actions.appendChild(chatLink);
-          actions.appendChild(removeBtn);
-          bar.appendChild(title);
-          bar.appendChild(actions);
-
-          var panes = document.createElement("div");
-          panes.className = "panes";
-
-          var playerWrap = document.createElement("div");
-          var player = document.createElement("iframe");
-          player.id = "player-" + name;
-          player.title = "Kick-striimi: " + name;
-          player.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media";
-          player.allowFullscreen = true;
-          player.src = playerSrc(name, name !== audioChannel);
-          playerWrap.appendChild(player);
-
-          var chatWrap = document.createElement("div");
-          chatWrap.className = "chat-wrap";
-          if (openChats[name]) {
-            var chatFrame = document.createElement("iframe");
-            chatFrame.src = chatSrc(name);
-            chatFrame.title = "Kick-chat: " + name;
-            chatWrap.appendChild(chatFrame);
+        Array.prototype.slice.call(grid.querySelectorAll(".tile")).forEach(function (tile) {
+          var name = tile.id.replace(/^tile-/, "");
+          if (channels.indexOf(name) === -1) {
+            destroyPlayer(name);
+            tile.remove();
           }
-
-          panes.appendChild(playerWrap);
-          panes.appendChild(chatWrap);
-          tile.appendChild(bar);
-          tile.appendChild(panes);
-          grid.appendChild(tile);
         });
+
+        if (has) {
+          channels.forEach(function (name, i) {
+            var tile = document.getElementById("tile-" + name);
+            if (!tile) {
+              tile = buildTile(name);
+              grid.appendChild(tile);
+            }
+            if (grid.children[i] !== tile) {
+              grid.insertBefore(tile, grid.children[i] || null);
+            }
+          });
+          updateAudioButtons();
+        }
+        applyLayout();
       }
 
       form.addEventListener("submit", function (ev) {
@@ -546,9 +1198,10 @@
 
       try {
         var savedLayout = localStorage.getItem(STORAGE_LAYOUT);
-        if (savedLayout && /^(auto|1|2|3)$/.test(savedLayout)) layout = savedLayout;
+        if (savedLayout && LAYOUT_RE.test(savedLayout)) layout = savedLayout;
       } catch (e) {}
 
+      volMap = loadVolMap();
       channels = loadChannels();
       saveChannels();
       applyLayout();
