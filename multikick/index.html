@@ -693,10 +693,16 @@
       }
 
       var HLS_SOURCES = [
+        "hls.min.js",
         "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js",
         "https://unpkg.com/hls.js@1.7.4/dist/hls.min.js",
-        "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.7.4/hls.min.js",
-        "hls.min.js"
+        "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.7.4/hls.min.js"
+      ];
+      // Amazon IVS Web Player SDK 1.56.2 (sama versio kuin Kickin oma soitin). Worker + wasm pitää olla samalta originilta.
+      var IVS_BASE = new URL("ivs/", location.href).href;
+      var IVS_SOURCES = [
+        IVS_BASE + "amazon-ivs-player.min.js",
+        "https://player.live-video.net/1.56.2/amazon-ivs-player.min.js"
       ];
 
       function loadScript(src, timeoutMs) {
@@ -741,6 +747,38 @@
           }).catch(function () { return next(); });
         }
         return next();
+      }
+
+      function ensureIvs() {
+        if (window.IVSPlayer) return Promise.resolve("present");
+        var i = 0;
+        function next() {
+          if (window.IVSPlayer) return Promise.resolve("present");
+          if (i >= IVS_SOURCES.length) return Promise.resolve("");
+          var src = IVS_SOURCES[i++];
+          return loadScript(src, 10000).then(function () {
+            return window.IVSPlayer ? src : next();
+          }).catch(function () { return next(); });
+        }
+        return next();
+      }
+
+      function urlHost(u) {
+        try { return new URL(u).host; } catch (e) { return "?"; }
+      }
+
+      // Selvittää miksi manifestia ei saada: HTTP-status, CORS puuttuu vai yhteys estetty.
+      function probeManifest(url) {
+        var host = urlHost(url);
+        return fetch(url, { method: "GET", mode: "cors", credentials: "omit", cache: "no-store" }).then(function (r) {
+          return "manifest status " + r.status + " (host " + host + ")";
+        }).catch(function () {
+          return fetch(url, { method: "GET", mode: "no-cors", credentials: "omit", cache: "no-store" }).then(function () {
+            return "manifest status 0, palvelin vastaa mutta CORS puuttuu (host " + host + ")";
+          }).catch(function () {
+            return "manifest status 0, yhteys estetty tai ei vastaa (host " + host + ")";
+          });
+        });
       }
 
       function canUseNativeHls(video) {
@@ -837,6 +875,10 @@
           try { p.hls.destroy(); } catch (e) {}
           p.hls = null;
         }
+        if (p.ivs) {
+          try { p.ivs.delete(); } catch (e) {}
+          p.ivs = null;
+        }
         if (p.video) {
           try {
             p.video.pause();
@@ -901,12 +943,17 @@
         var p = players[name];
         if (!p || !p.video) return;
         var st = getVolState(name);
-        if (!audioUnlocked) {
-          p.video.muted = true;
+        var muted = !audioUnlocked || !!st.muted;
+        var vol = Math.max(0, Math.min(1, st.volume / 100));
+        if (p.ivs) {
+          try {
+            p.ivs.setMuted(muted);
+            p.ivs.setVolume(vol);
+          } catch (e) {}
           return;
         }
-        p.video.muted = !!st.muted;
-        p.video.volume = Math.max(0, Math.min(1, st.volume / 100));
+        p.video.muted = muted;
+        p.video.volume = vol;
       }
 
       function syncIframeAudio(name) {
@@ -1048,94 +1095,186 @@
         showStageMessage(stage, "Offline", name, volRow);
       }
 
+      function teardownEngines(state) {
+        if (state.hls) { try { state.hls.destroy(); } catch (e) {} state.hls = null; }
+        if (state.ivs) { try { state.ivs.delete(); } catch (e) {} state.ivs = null; }
+        if (state.ivsTimer) { clearTimeout(state.ivsTimer); state.ivsTimer = null; }
+      }
+
       function attachPlayback(state, stage, volRow, url) {
         if (state.destroyed) return;
-        if (state.hls) {
-          try { state.hls.destroy(); } catch (e) {}
-          state.hls = null;
-        }
+        teardownEngines(state);
+        var name = state.name;
         var video = document.createElement("video");
-        video.id = "player-" + state.name;
+        video.id = "player-" + name;
         video.setAttribute("playsinline", "");
         video.setAttribute("webkit-playsinline", "");
         video.playsInline = true;
         video.autoplay = true;
         video.muted = true;
         video.preload = "auto";
-        video.setAttribute("aria-label", "Kick-striimi: " + state.name);
+        video.setAttribute("aria-label", "Kick-striimi: " + name);
         state.video = video;
+        state.url = url;
         stage.innerHTML = "";
         stage.appendChild(video);
         setVolMode(volRow, "live");
-        applyMediaAudio(state.name);
-        addUnlockOverlay(stage, state.name);
+        applyMediaAudio(name);
+        addUnlockOverlay(stage, name);
 
-        var native = canUseNativeHls(video);
-        var useHls = window.Hls && Hls.isSupported();
+        function trace(msg) { if (state.trace.indexOf(msg) === -1) state.trace.push(msg); }
 
-        function hlsReason(data) {
-          var parts = [];
-          if (data && data.details) parts.push(data.details);
-          else if (data && data.type) parts.push(data.type);
-          if (data && data.response && data.response.code) parts.push(String(data.response.code));
-          return "HLS-virhe: " + (parts.join(" ") || "tuntematon");
+        function finalFallback() {
+          if (state.destroyed) return;
+          probeManifest(url).then(function (probe) {
+            if (state.destroyed) return;
+            var extra = state.trace.length ? " [" + state.trace.join("; ") + "]" : "";
+            fallbackIframe(name, stage, volRow, "API ok, " + probe + extra);
+          });
         }
 
-        function retryOrFallback(reason) {
+        // Token voi olla vanhentunut: haetaan API uudelleen kerran ja aloitetaan alusta.
+        function refetchOnce(onFail) {
           if (state.destroyed) return;
-          if (!state.retried) {
-            state.retried = true;
-            fetchPlayback(state.name).then(function (info) {
-              if (state.destroyed) return;
-              if (info.live === false) {
-                showOffline(state.name, stage, volRow);
-                return;
+          if (state.retried) { onFail(); return; }
+          state.retried = true;
+          fetchPlayback(name).then(function (info) {
+            if (state.destroyed) return;
+            if (info.live === false) { showOffline(name, stage, volRow); return; }
+            if (!info.url) { onFail(); return; }
+            attachPlayback(state, stage, volRow, info.url);
+          }).catch(function () { if (!state.destroyed) onFail(); });
+        }
+
+        function tryHls() {
+          if (state.destroyed) return;
+          var native = canUseNativeHls(video);
+          function runHlsJs() {
+            if (state.destroyed) return;
+            if (!(window.Hls && Hls.isSupported())) {
+              if (native) { runNative(); return; }
+              trace(window.Hls ? "hls.js: HLS ei tuettu" : "hls.js ei latautunut");
+              finalFallback();
+              return;
+            }
+            var hls = new Hls({ capLevelToPlayerSize: true });
+            state.hls = hls;
+            hls.loadSource(url);
+            hls.attachMedia(video);
+            hls.on(Hls.Events.ERROR, function (_ev, data) {
+              if (!data || !data.fatal || state.destroyed) return;
+              var code = data.response && data.response.code;
+              var why = "hls.js: " + (data.details || data.type || "virhe") + (code !== undefined ? " status " + code : "");
+              if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                try { hls.recoverMediaError(); return; } catch (e) {}
               }
-              if (!info.url) {
-                fallbackIframe(state.name, stage, volRow, reason || info.error || "ei toistourlia");
-                return;
-              }
-              attachPlayback(state, stage, volRow, info.url);
-            }).catch(function () {
-              if (!state.destroyed) fallbackIframe(state.name, stage, volRow, reason || "API-kutsu epäonnistui");
+              trace(why);
+              try { hls.destroy(); } catch (e) {}
+              state.hls = null;
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR) refetchOnce(finalFallback);
+              else finalFallback();
             });
+            video.play().catch(function () {});
+          }
+          function runNative() {
+            video.src = url;
+            video.addEventListener("error", function () {
+              if (state.destroyed) return;
+              trace("natiivitoisto epäonnistui");
+              refetchOnce(finalFallback);
+            });
+            video.play().catch(function () {});
+          }
+          if (native) { runNative(); return; }
+          if (window.Hls) { runHlsJs(); return; }
+          ensureHls().then(runHlsJs);
+        }
+
+        function tryIvs() {
+          var P = window.IVSPlayer;
+          var ivs = null;
+          try {
+            ivs = P.create({
+              wasmWorker: IVS_BASE + "amazon-ivs-wasmworker.min.js",
+              wasmBinary: IVS_BASE + "amazon-ivs-wasmworker.min.wasm"
+            });
+          } catch (e) {
+            trace("IVS: luonti epäonnistui");
+            tryHls();
             return;
           }
-          fallbackIframe(state.name, stage, volRow, reason);
+          state.ivs = ivs;
+          var failed = false;
+          function ivsFail(msg) {
+            if (failed || state.destroyed) return;
+            failed = true;
+            if (state.ivsTimer) { clearTimeout(state.ivsTimer); state.ivsTimer = null; }
+            trace(msg);
+            try { ivs.delete(); } catch (e) {}
+            if (state.ivs === ivs) state.ivs = null;
+            video.muted = true;
+            tryHls();
+          }
+          try {
+            ivs.attachHTMLVideoElement(video);
+            ivs.setMuted(true);
+            ivs.setVolume(1);
+          } catch (e) {
+            ivsFail("IVS: liitos epäonnistui");
+            return;
+          }
+          ivs.addEventListener(P.PlayerState.READY, function () {
+            if (state.destroyed || failed) return;
+            try { ivs.play(); } catch (e) {}
+            // Säästä dataa: rajaa automaattilaatu ruudun kokoon.
+            try {
+              var q = ivs.getQualities() || [];
+              var target = stage.clientHeight * (window.devicePixelRatio || 1);
+              var sorted = q.slice().sort(function (a, b) { return a.height - b.height; });
+              var pick = null;
+              for (var i = 0; i < sorted.length; i++) { if (sorted[i].height >= target) { pick = sorted[i]; break; } }
+              if (pick && ivs.setAutoMaxQuality) ivs.setAutoMaxQuality(pick);
+            } catch (e) {}
+          });
+          ivs.addEventListener(P.PlayerState.PLAYING, function () {
+            if (state.destroyed || failed) return;
+            state.ivsPlaying = true;
+            if (state.ivsTimer) { clearTimeout(state.ivsTimer); state.ivsTimer = null; }
+            applyMediaAudio(name);
+          });
+          ivs.addEventListener(P.PlayerEventType.ERROR, function (err) {
+            if (state.destroyed || failed) return;
+            var msg = "IVS: " + [err && err.type, err && err.code, err && err.message].filter(Boolean).join(" ");
+            if (state.ivsPlaying) {
+              failed = true;
+              trace(msg);
+              try { ivs.delete(); } catch (e) {}
+              state.ivs = null;
+              state.ivsPlaying = false;
+              refetchOnce(function () { tryHls(); });
+              return;
+            }
+            ivsFail(msg);
+          });
+          state.ivsTimer = setTimeout(function () { ivsFail("IVS: aikakatkaisu"); }, 15000);
+          try {
+            ivs.load(url);
+            ivs.play();
+          } catch (e) {
+            ivsFail("IVS: lataus epäonnistui");
+          }
         }
 
-        if (useHls) {
-          var hls = new Hls({ capLevelToPlayerSize: true });
-          state.hls = hls;
-          hls.loadSource(url);
-          hls.attachMedia(video);
-          hls.on(Hls.Events.ERROR, function (_ev, data) {
-            if (!data || !data.fatal || state.destroyed) return;
-            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              retryOrFallback(hlsReason(data));
-              return;
-            }
-            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              try { hls.recoverMediaError(); } catch (e) { fallbackIframe(state.name, stage, volRow, hlsReason(data)); }
-              return;
-            }
-            fallbackIframe(state.name, stage, volRow, hlsReason(data));
-          });
-          video.play().catch(function () {});
-        } else if (native) {
-          video.src = url;
-          video.addEventListener("error", function () { retryOrFallback("natiivitoisto epäonnistui"); });
-          video.play().catch(function () {});
-        } else if (!window.Hls) {
-          fallbackIframe(state.name, stage, volRow, "hls.js ei latautunut");
-        } else {
-          fallbackIframe(state.name, stage, volRow, "HLS ei tuettu tässä selaimessa");
+        if (window.IVSPlayer && window.IVSPlayer.isPlayerSupported) tryIvs();
+        else {
+          trace(window.IVSPlayer ? "IVS ei tuettu tässä selaimessa" : "IVS SDK ei latautunut");
+          tryHls();
         }
       }
 
       function startStream(name, stage, volRow) {
         destroyPlayer(name);
-        var state = { name: name, video: null, hls: null, retried: false, destroyed: false };
+        var state = { name: name, video: null, hls: null, ivs: null, ivsPlaying: false, ivsTimer: null, trace: [], retried: false, destroyed: false };
         players[name] = state;
         setVolMode(volRow, "live");
         showStageMessage(stage, "Ladataan…");
@@ -1401,7 +1540,7 @@
         if (mq.addEventListener) mq.addEventListener("change", function () { applyLayout(); });
         else if (mq.addListener) mq.addListener(function () { applyLayout(); });
       }
-      ensureHls().then(function () {
+      ensureIvs().then(function () {
         channels = loadChannels();
         saveChannels();
         applyLayout();
