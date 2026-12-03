@@ -189,13 +189,16 @@
         align-content: start;
       }
       .grid.layout-row .tile {
-        min-height: min-content;
+        min-height: 0;
         height: auto;
-        overflow: visible;
+        overflow: hidden;
       }
       .grid.layout-row .player-stage {
         flex: 0 0 auto;
-        aspect-ratio: 16 / 9;
+        width: 100%;
+        height: 0;
+        padding-bottom: 56.25%;
+        aspect-ratio: unset;
         min-height: 0;
       }
     }
@@ -280,29 +283,58 @@
       width: 100%;
       background: #000;
     }
-    .grid.layout-1:not(.cols-1) {
+    /* Stacked (Allekkain / Auto pystyssä): korkeus sisällöstä, 16:9 padding-box,
+       ei overflow:visible — muuten iframe voi valua seuraavan ruudun päälle. */
+    .grid.is-stack {
       align-content: start;
-      grid-auto-rows: auto;
+      align-items: start;
+      grid-template-columns: 1fr !important;
+      grid-template-rows: none;
+      grid-auto-rows: max-content;
+      overflow: auto;
     }
-    .grid.layout-1:not(.cols-1) .tile {
-      min-height: min-content;
-      height: auto;
-      overflow: visible;
-    }
-    .grid.layout-1:not(.cols-1) .player-stage,
-    .grid.layout-auto:not(.cols-1) .player-stage {
-      flex: 0 0 auto;
-      aspect-ratio: 16 / 9;
+    .grid.is-stack .tile {
+      height: auto !important;
       min-height: 0;
+      overflow: hidden;
+      align-self: stretch;
     }
-    @media (orientation: portrait) and (max-width: 699px) {
-      .grid.layout-auto:not(.cols-1) {
-        align-content: start;
-        grid-auto-rows: auto;
-      }
+    .grid.is-stack .panes {
+      flex: 0 0 auto;
+      display: flex;
+      flex-direction: column;
+      height: auto;
+      min-height: 0;
+      grid-template-columns: none;
+      grid-template-rows: none;
+    }
+    .grid.is-stack .panes > div {
+      height: auto;
+    }
+    .grid.is-stack .player-wrap {
+      flex: 0 0 auto;
+      height: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .grid.is-stack .player-stage {
+      flex: 0 0 auto;
+      width: 100%;
+      height: 0;
+      padding-bottom: 56.25%;
+      aspect-ratio: unset;
+      min-height: 0;
+      position: relative;
+    }
+    .grid.is-stack .chat-wrap {
+      flex: 0 0 auto;
+      height: 220px;
+    }
+    .grid.is-stack .tile.chat-open .panes {
+      grid-template-rows: none;
     }
     @media (orientation: landscape), (min-width: 700px) {
-      .grid.layout-auto:not(.cols-1) .player-stage {
+      .grid.layout-auto:not(.cols-1):not(.is-stack) .player-stage {
         flex: 1 1 auto;
         aspect-ratio: auto;
         min-height: 0;
@@ -431,11 +463,25 @@
       display: none;
       color: var(--muted);
       font-size: .75rem;
+      line-height: 1.35;
+      flex: 1 1 12rem;
+    }
+    .retry-own { display: none; }
+    .vol-row.unavailable {
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      padding: 6px 10px;
     }
     .vol-row.unavailable .mute-btn,
     .vol-row.unavailable .vol-slider,
     .vol-row.unavailable .vol-value { display: none; }
-    .vol-row.unavailable .vol-note { display: inline; }
+    .vol-row.unavailable .vol-note { display: block; }
+    .vol-row.unavailable .retry-own {
+      display: inline-flex;
+      font-size: .75rem;
+      min-height: 36px;
+      padding: 6px 10px;
+    }
     .hidden { display: none; }
     .chat-wrap {
       display: none;
@@ -499,7 +545,6 @@
     </div>
     <div id="grid" class="grid layout-auto" hidden></div>
   </main>
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
   <script>
     (function () {
       "use strict";
@@ -628,11 +673,17 @@
         history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
 
+      function isPortraitStack() {
+        return window.matchMedia && window.matchMedia("(orientation: portrait) and (max-width: 699px)").matches;
+      }
+
       function applyLayout() {
         var count = channels.length;
         grid.style.setProperty("--cols", String(Math.max(count, 1)));
+        var stacked = count > 1 && (layout === "1" || (layout === "auto" && isPortraitStack()));
         var classes = ["grid", "layout-" + layout, "count-" + count];
         if (count <= 1) classes.push("cols-1");
+        if (stacked) classes.push("is-stack");
         if (grid.hidden) classes.push("hidden");
         grid.className = classes.join(" ");
         layoutButtons.forEach(function (btn) {
@@ -641,21 +692,141 @@
         try { localStorage.setItem(STORAGE_LAYOUT, layout); } catch (e) {}
       }
 
-      function playbackUrl(data) {
-        if (!data || !data.livestream) return null;
-        return data.playback_url || (data.livestream && data.livestream.playback_url) || null;
+      var HLS_SOURCES = [
+        "https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js",
+        "https://unpkg.com/hls.js@1.7.4/dist/hls.min.js",
+        "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.7.4/hls.min.js",
+        "hls.min.js"
+      ];
+
+      function loadScript(src, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+          var s = document.createElement("script");
+          s.src = src;
+          s.async = true;
+          var done = false;
+          var timer = setTimeout(function () {
+            if (done) return;
+            done = true;
+            s.onload = s.onerror = null;
+            if (s.parentNode) s.parentNode.removeChild(s);
+            reject(new Error("timeout"));
+          }, timeoutMs || 8000);
+          s.onload = function () {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve(src);
+          };
+          s.onerror = function () {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (s.parentNode) s.parentNode.removeChild(s);
+            reject(new Error("load"));
+          };
+          document.head.appendChild(s);
+        });
+      }
+
+      function ensureHls() {
+        if (window.Hls) return Promise.resolve("present");
+        var i = 0;
+        function next() {
+          if (window.Hls) return Promise.resolve("present");
+          if (i >= HLS_SOURCES.length) return Promise.resolve("");
+          var src = HLS_SOURCES[i++];
+          return loadScript(src).then(function () {
+            return window.Hls ? src : next();
+          }).catch(function () { return next(); });
+        }
+        return next();
+      }
+
+      function canUseNativeHls(video) {
+        var typ = (video && (video.canPlayType("application/vnd.apple.mpegurl") || video.canPlayType("application/x-mpegURL"))) || "";
+        if (!typ) return false;
+        var ua = navigator.userAgent || "";
+        var vendor = navigator.vendor || "";
+        var iOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        var safari = vendor.indexOf("Apple") !== -1 && !/CriOS|FxiOS|EdgiOS|Chrome|Android/i.test(ua);
+        return iOS || safari;
+      }
+
+      function parsePlayback(data) {
+        if (!data || typeof data !== "object") return { live: null, url: null };
+        if (typeof data.data === "string" && /m3u8/i.test(data.data)) {
+          return { live: true, url: data.data };
+        }
+        if (data.data && typeof data.data === "object" && data.data.playback_url) {
+          return { live: true, url: data.data.playback_url };
+        }
+        if (data.livestream) {
+          return { live: true, url: data.playback_url || data.livestream.playback_url || null };
+        }
+        if (data.livestream === null && Object.prototype.hasOwnProperty.call(data, "livestream")) {
+          return { live: false, url: null };
+        }
+        if (data.playback_url) return { live: true, url: data.playback_url };
+        return { live: null, url: null };
+      }
+
+      function apiGet(url) {
+        return fetch(url, { method: "GET", mode: "cors", credentials: "omit" }).then(function (res) {
+          return res.text().then(function (text) {
+            var data = null;
+            try { data = JSON.parse(text); } catch (e) {}
+            return { ok: res.ok, status: res.status, data: data };
+          });
+        });
+      }
+
+      function fetchPlayback(name) {
+        var slug = encodeURIComponent(name);
+        var urls = [
+          "https://kick.com/api/v2/channels/" + slug,
+          "https://kick.com/api/v1/channels/" + slug,
+          "https://kick.com/api/v2/channels/" + slug + "/livestream",
+          "https://kick.com/api/v2/channels/" + slug + "/playback-url"
+        ];
+        var lastErr = "API ei vastannut";
+        function next(i) {
+          if (i >= urls.length) return Promise.resolve({ live: null, url: null, error: lastErr });
+          return apiGet(urls[i]).then(function (r) {
+            if (!r.ok) {
+              lastErr = "API " + r.status;
+              return next(i + 1);
+            }
+            if (!r.data) {
+              lastErr = "API " + r.status + " (ei JSON)";
+              return next(i + 1);
+            }
+            var parsed = parsePlayback(r.data);
+            if (parsed.live === false) return { live: false, url: null };
+            if (parsed.url) return { live: true, url: parsed.url };
+            lastErr = parsed.live ? "ei toistourlia" : "API ilman toistourlia";
+            return next(i + 1);
+          }).catch(function () {
+            lastErr = "API-kutsu epäonnistui";
+            return next(i + 1);
+          });
+        }
+        return next(0);
       }
 
       function fetchChannel(name) {
-        return fetch("https://kick.com/api/v2/channels/" + encodeURIComponent(name), {
-          method: "GET",
-          mode: "cors",
-          credentials: "omit",
-          headers: { "Accept": "application/json" }
-        }).then(function (res) {
-          if (!res.ok) throw new Error("api " + res.status);
-          return res.json();
+        return fetchPlayback(name).then(function (r) {
+          if (r.live === false) return { livestream: null };
+          if (r.url) return { livestream: {}, playback_url: r.url };
+          var err = new Error(r.error || "API ei vastannut");
+          err.reason = r.error || "API ei vastannut";
+          throw err;
         });
+      }
+
+      function playbackUrl(data) {
+        var p = parsePlayback(data);
+        return p.url || null;
       }
 
       function destroyPlayer(name) {
@@ -696,12 +867,15 @@
         stage.appendChild(box);
       }
 
-      function setVolMode(volRow, mode) {
+      function setVolMode(volRow, mode, reason) {
         if (!volRow) return;
         volRow.hidden = mode === "offline";
         volRow.classList.toggle("unavailable", mode !== "live");
         var note = volRow.querySelector(".vol-note");
-        if (note) note.textContent = mode === "iframe" ? "ei äänensäätöä" : "";
+        if (note) {
+          if (mode === "iframe") note.textContent = reason ? ("ei äänensäätöä: " + reason) : "ei äänensäätöä";
+          else note.textContent = "";
+        }
       }
 
       function hideUnlockOverlays() {
@@ -845,13 +1019,16 @@
         applyAllAudio();
       }
 
-      function fallbackIframe(name, stage, volRow) {
+      function fallbackIframe(name, stage, volRow, reason) {
         var p = players[name];
         if (p && p.hls) {
           try { p.hls.destroy(); } catch (e) {}
           p.hls = null;
         }
-        if (p) p.video = null;
+        if (p) {
+          p.video = null;
+          p.fallbackReason = reason || p.fallbackReason || "";
+        }
         stage.innerHTML = "";
         var iframe = document.createElement("iframe");
         iframe.id = "player-" + name;
@@ -861,7 +1038,7 @@
         iframe.allowFullscreen = true;
         iframe.src = playerSrc(name, !audioUnlocked || audioChannel !== name);
         stage.appendChild(iframe);
-        setVolMode(volRow, "iframe");
+        setVolMode(volRow, "iframe", reason || (p && p.fallbackReason) || "");
       }
 
       function showOffline(name, stage, volRow) {
@@ -893,32 +1070,38 @@
         applyMediaAudio(state.name);
         addUnlockOverlay(stage, state.name);
 
-        var native = !!(video.canPlayType("application/vnd.apple.mpegurl") ||
-          video.canPlayType("application/x-mpegURL"));
+        var native = canUseNativeHls(video);
         var useHls = window.Hls && Hls.isSupported();
 
-        function retryOrFallback() {
+        function hlsReason(data) {
+          var parts = [];
+          if (data && data.details) parts.push(data.details);
+          else if (data && data.type) parts.push(data.type);
+          if (data && data.response && data.response.code) parts.push(String(data.response.code));
+          return "HLS-virhe: " + (parts.join(" ") || "tuntematon");
+        }
+
+        function retryOrFallback(reason) {
           if (state.destroyed) return;
           if (!state.retried) {
             state.retried = true;
-            fetchChannel(state.name).then(function (data) {
+            fetchPlayback(state.name).then(function (info) {
               if (state.destroyed) return;
-              if (!data || !data.livestream) {
+              if (info.live === false) {
                 showOffline(state.name, stage, volRow);
                 return;
               }
-              var next = playbackUrl(data);
-              if (!next) {
-                fallbackIframe(state.name, stage, volRow);
+              if (!info.url) {
+                fallbackIframe(state.name, stage, volRow, reason || info.error || "ei toistourlia");
                 return;
               }
-              attachPlayback(state, stage, volRow, next);
+              attachPlayback(state, stage, volRow, info.url);
             }).catch(function () {
-              if (!state.destroyed) fallbackIframe(state.name, stage, volRow);
+              if (!state.destroyed) fallbackIframe(state.name, stage, volRow, reason || "API-kutsu epäonnistui");
             });
             return;
           }
-          fallbackIframe(state.name, stage, volRow);
+          fallbackIframe(state.name, stage, volRow, reason);
         }
 
         if (useHls) {
@@ -929,22 +1112,24 @@
           hls.on(Hls.Events.ERROR, function (_ev, data) {
             if (!data || !data.fatal || state.destroyed) return;
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              retryOrFallback();
+              retryOrFallback(hlsReason(data));
               return;
             }
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              try { hls.recoverMediaError(); } catch (e) { fallbackIframe(state.name, stage, volRow); }
+              try { hls.recoverMediaError(); } catch (e) { fallbackIframe(state.name, stage, volRow, hlsReason(data)); }
               return;
             }
-            fallbackIframe(state.name, stage, volRow);
+            fallbackIframe(state.name, stage, volRow, hlsReason(data));
           });
           video.play().catch(function () {});
         } else if (native) {
           video.src = url;
-          video.addEventListener("error", function () { retryOrFallback(); });
+          video.addEventListener("error", function () { retryOrFallback("natiivitoisto epäonnistui"); });
           video.play().catch(function () {});
+        } else if (!window.Hls) {
+          fallbackIframe(state.name, stage, volRow, "hls.js ei latautunut");
         } else {
-          fallbackIframe(state.name, stage, volRow);
+          fallbackIframe(state.name, stage, volRow, "HLS ei tuettu tässä selaimessa");
         }
       }
 
@@ -954,20 +1139,19 @@
         players[name] = state;
         setVolMode(volRow, "live");
         showStageMessage(stage, "Ladataan…");
-        fetchChannel(name).then(function (data) {
+        fetchPlayback(name).then(function (info) {
           if (state.destroyed) return;
-          if (!data || !data.livestream) {
+          if (info.live === false) {
             showOffline(name, stage, volRow);
             return;
           }
-          var url = playbackUrl(data);
-          if (!url) {
-            fallbackIframe(name, stage, volRow);
+          if (!info.url) {
+            fallbackIframe(name, stage, volRow, info.error || "ei toistourlia");
             return;
           }
-          attachPlayback(state, stage, volRow, url);
-        }).catch(function () {
-          if (!state.destroyed) fallbackIframe(name, stage, volRow);
+          attachPlayback(state, stage, volRow, info.url);
+        }).catch(function (err) {
+          if (!state.destroyed) fallbackIframe(name, stage, volRow, (err && err.reason) || "API-kutsu epäonnistui");
         });
       }
 
@@ -1103,10 +1287,19 @@
         var note = document.createElement("span");
         note.className = "vol-note";
 
+        var retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "retry-own";
+        retryBtn.textContent = "Yritä omaa soitinta uudelleen";
+        retryBtn.addEventListener("click", function () {
+          startStream(name, stage, volRow);
+        });
+
         volRow.appendChild(muteBtn);
         volRow.appendChild(slider);
         volRow.appendChild(val);
         volRow.appendChild(note);
+        volRow.appendChild(retryBtn);
         playerWrap.appendChild(stage);
         playerWrap.appendChild(volRow);
 
@@ -1202,10 +1395,18 @@
       } catch (e) {}
 
       volMap = loadVolMap();
-      channels = loadChannels();
-      saveChannels();
-      applyLayout();
-      render();
+      window.addEventListener("resize", function () { applyLayout(); });
+      if (window.matchMedia) {
+        var mq = window.matchMedia("(orientation: portrait) and (max-width: 699px)");
+        if (mq.addEventListener) mq.addEventListener("change", function () { applyLayout(); });
+        else if (mq.addListener) mq.addListener(function () { applyLayout(); });
+      }
+      ensureHls().then(function () {
+        channels = loadChannels();
+        saveChannels();
+        applyLayout();
+        render();
+      });
     })();
   </script>
 </body>
